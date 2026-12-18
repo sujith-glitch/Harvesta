@@ -1,6 +1,16 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
 import { Leaf, Mail, Lock, Eye, EyeOff, LogIn, AlertTriangle, Loader2, ArrowRight, Sparkles } from 'lucide-react';
+import { googleStatus, googleLoginUrl } from '../services/googleAuth';
+
+const GoogleIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.051 0 5.71 1.23 7.729 3.193l5.573-5.573C36.668 6.193 30.622 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20c11.045 0 19-8.955 19-20 0-1.341-.138-2.6-.409-3.817z" />
+    <path fill="#FF3D00" d="M6.306 14.691l6.571 4.829C14.655 15.108 18.961 12 24 12c3.051 0 5.71 1.23 7.729 3.193l5.573-5.573C36.668 6.193 30.622 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
+    <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.135l-6.206-5.243C29.212 35.571 26.716 36.5 24 36.5c-5.198 0-9.626-3.336-11.207-7.933l-6.57 5.091C9.656 39.663 16.318 44 24 44z" />
+    <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.239 4.166-4.097 5.622l6.206 5.243C41.086 35.516 44 30.489 44 24c0-1.341-.138-2.6-.409-3.817z" />
+  </svg>
+);
 
 export function Login({ onLogin, onSwitchToSignup, onSwitchToForgotPassword }) {
   const [email, setEmail] = useState('');
@@ -11,6 +21,21 @@ export function Login({ onLogin, onSwitchToSignup, onSwitchToForgotPassword }) {
   const [isUnverified, setIsUnverified] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [isGoogleReady, setIsGoogleReady] = useState(false);
+
+  // Show the Google button only when the backend has it configured
+  // (GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET set on the API server).
+  useEffect(() => {
+    let mounted = true;
+    googleStatus().then((res) => {
+      if (mounted && res && res.configured) setIsGoogleReady(true);
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  const handleGoogleLogin = () => {
+    window.location.href = googleLoginUrl();
+  };
 
   const handleDemoLogin = async () => {
     setIsDemoLoading(true);
@@ -167,6 +192,42 @@ export function Login({ onLogin, onSwitchToSignup, onSwitchToForgotPassword }) {
               </>
             )}
           </button>
+
+          {/* Continue with Google (visible only when the backend configured it) */}
+          {isGoogleReady && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18 }}>
+                <span className="divider-h" style={{ flex: 1, margin: 0 }} />
+                <span className="muted" style={{ fontSize: 11.5 }}>or</span>
+                <span className="divider-h" style={{ flex: 1, margin: 0 }} />
+              </div>
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={isLoading || isDemoLoading}
+                style={{
+                  width: '100%',
+                  marginTop: 14,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 10,
+                  padding: '11px 16px',
+                  borderRadius: 999,
+                  border: '1.5px solid rgba(15, 23, 42, 0.14)',
+                  background: '#FFFFFF',
+                  color: 'var(--c-ink-900)',
+                  fontWeight: 600,
+                  fontSize: 13.5,
+                  cursor: 'pointer',
+                  boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
+                  transition: 'all 0.18s ease',
+                }}
+              >
+                <GoogleIcon /> Continue with Google
+              </button>
+            </>
+          )}
 
           {/* Demo Login — only available when VITE_ENABLE_DEMO_MODE=true */}
           {import.meta.env.VITE_ENABLE_DEMO_MODE === 'true' && (

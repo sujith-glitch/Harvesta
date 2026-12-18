@@ -6,6 +6,7 @@ import Signup from './pages/Signup';
 import VerifyEmail from './pages/VerifyEmail';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
+import GoogleCallback from './pages/GoogleCallback';
 import MyFarm from './pages/MyFarm';
 import FarmForm from './pages/FarmForm';
 import CropForm from './pages/CropForm';
@@ -45,6 +46,14 @@ function App() {
 
   const initUserSession = useCallback(async () => {
     const currentPath = window.location.pathname.replace(/\/+$/, '');
+
+    // Google OAuth redirect landing: /auth/google/callback?token=...
+    // Handle it before the generic token= check below (email verification).
+    if (currentPath.endsWith('/auth/google/callback')) {
+      setAuthView('google-callback');
+      setIsAuthInitializing(false);
+      return;
+    }
 
     if (currentPath.endsWith('/forgot-password')) {
       setAuthView('forgot');
@@ -104,6 +113,10 @@ function App() {
     setUser(await loadUserAppearance(data.user));
   };
 
+  const handleGoogleAuthenticated = useCallback(async (userData) => {
+    setUser(await loadUserAppearance(userData));
+  }, []);
+
   const handleSignupSuccess = async (credentials) => {
     const data = await signup(credentials);
     return data;
@@ -156,6 +169,14 @@ function App() {
         user={user}
         onContinue={() => switchAuthView('login')}
         onForgotPassword={() => switchAuthView('forgot')}
+      />
+    );
+  }
+  if (authView === 'google-callback') {
+    return (
+      <GoogleCallback
+        onAuthenticated={handleGoogleAuthenticated}
+        onSwitchToLogin={() => switchAuthView('login')}
       />
     );
   }
