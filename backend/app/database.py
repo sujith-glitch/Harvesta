@@ -35,6 +35,14 @@ os.makedirs(DATA_DIR, exist_ok=True)
 # local development keeps working exactly as before.
 SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
+# Prisma-style SQLite URLs ("file:./dev.db") are normalized into proper
+# SQLAlchemy sqlite:/// URLs so a misconfigured DATABASE_URL can never crash
+# the import of this module.
+if SQLALCHEMY_DATABASE_URL.startswith("file:"):
+    _file_path = SQLALCHEMY_DATABASE_URL[len("file:"):]
+    SQLALCHEMY_DATABASE_URL = f"sqlite:///{_file_path}"
+    logger.info("Normalized Prisma-style DATABASE_URL to a SQLite URL.")
+
 if SQLALCHEMY_DATABASE_URL:
     # Render/heroku style URLs may omit the driver scheme segment
     if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
@@ -134,6 +142,17 @@ def sync_database_schema():
                     conn.execute(
                         text("ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_attempts INTEGER DEFAULT 0 NOT NULL")
                     )
+                    # Google OAuth 2.0 identity columns (nullable; existing rows unaffected)
+                    conn.execute(
+                        text("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255)")
+                    )
+                    conn.execute(
+                        text("ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(50)")
+                    )
+                    # Keep lookup fast when linking a returning Google account.
+                    conn.execute(
+                        text("CREATE INDEX IF NOT EXISTS ix_users_google_sub ON users (google_sub)")
+                    )
                 except Exception as e:
                     logger.debug(f"PostgreSQL users column check: {e}")
         except Exception as e:
@@ -171,6 +190,12 @@ def sync_database_schema():
                 if "reset_sent_at" not in columns:
                     conn.execute(text("ALTER TABLE users ADD COLUMN reset_sent_at DATETIME"))
                     logger.info("Migrated SQLite table 'users': Added 'reset_sent_at'.")
+                if "google_sub" not in columns:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)"))
+                    logger.info("Migrated SQLite table 'users': Added 'google_sub'.")
+                if "auth_provider" not in columns:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN auth_provider VARCHAR(50)"))
+                    logger.info("Migrated SQLite table 'users': Added 'auth_provider'.")
 
             # --- field_analysis_history table migration (SQLite batch-alter) ---
             _migrate_sqlite_field_analysis(conn)
