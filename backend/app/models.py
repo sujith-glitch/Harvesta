@@ -52,6 +52,12 @@ class User(Base):
     reset_token_hash = Column(String(255), nullable=True)
     reset_token_expires_at = Column(DateTime, nullable=True)
     reset_sent_at = Column(DateTime, nullable=True)
+
+    # Google OAuth 2.0 ("Continue with Google") identity fields.
+    # Nullable so existing farmer accounts keep working unchanged; the
+    # schema migration adds these columns to existing databases safely.
+    google_sub = Column(String(255), nullable=True, index=True)
+    auth_provider = Column(String(50), nullable=True)
     
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
