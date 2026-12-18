@@ -3,7 +3,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import os
 import json
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 from backend.app.database import Base, engine, sync_database_schema
 from backend.app.routes.ai import router as ai_router
@@ -20,12 +23,22 @@ from backend.app.routes.sensors import router as sensors_router
 from backend.app.routes.account import router as account_router
 from backend.app.routes.inventory import router as inventory_router
 from backend.app.routes.reports import router as reports_router
+from backend.app.routes.google_auth import router as google_auth_router
 
 # Safely migrate SQLite schema for existing database files
 sync_database_schema()
 
-# Create database tables automatically on startup
-Base.metadata.create_all(bind=engine)
+# Create database tables automatically on startup. A transient database
+# outage (e.g. a paused Supabase project) must never keep the whole API
+# service from booting — health checks stay available and data endpoints
+# surface per-request errors until the database is reachable again.
+try:
+    Base.metadata.create_all(bind=engine)
+except Exception as db_error:
+    logger.error(
+        "Database tables could not be created on startup (%s). Verify that "
+        "DATABASE_URL points to a reachable database and redeploy.", db_error,
+    )
 
 app = FastAPI(
     title="Smart Agriculture AI Platform API",
@@ -41,6 +54,9 @@ origins = [
     "http://127.0.0.1:5173",
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    # Known production frontend of this project. Additional origins come
+    # from FRONTEND_URL / CORS_EXTRA_ORIGINS so preview domains work too.
+    "https://harvesta-alpha.vercel.app",
 ]
 
 frontend_url = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
@@ -83,6 +99,7 @@ app.include_router(sensors_router)
 app.include_router(account_router)
 app.include_router(inventory_router)
 app.include_router(reports_router)
+app.include_router(google_auth_router)
 
 @app.get("/")
 def read_root():

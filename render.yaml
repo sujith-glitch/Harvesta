@@ -57,3 +57,15 @@ services:
       # The deterministic offline assistant remains available there.
       - key: LOCAL_AI_MODE
         value: offline
+      # --- Resend email delivery (newer mail transport; preferred over SMTP) ---
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      # --- Google OAuth 2.0 ("Continue with Google") ---
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://smart-agriculture-api.onrender.com/api/auth/google/callback
