@@ -1,16 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "vite",
-  "buildCommand": "cd frontend && npm install && npm run build",
-  "outputDirectory": "frontend/dist",
-  "rewrites": [
-    {
-      "source": "/api/:path*",
-      "destination": "https://smart-agriculture-api.onrender.com/api/:path*"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
+  "functions": {
+    "backend/app/main.py": {
+      "maxDuration": 60,
+      "memory": 2048,
+      "excludeFiles": "{backups/**,tests/**,docs/**,scripts/**,.openai/**,frontend/node_modules/**,frontend/android/**,frontend/src/**,frontend/tests/**,frontend/public/**,data/uploads/**,conftest.py,*.bat,*.sh,opencode.json,package.json,package-lock.json}"
     }
-  ]
+  }
 }
