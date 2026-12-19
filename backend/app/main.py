@@ -101,14 +101,10 @@ app.include_router(inventory_router)
 app.include_router(reports_router)
 app.include_router(google_auth_router)
 
-@app.get("/")
-def read_root():
-    return {
-        "message": "Welcome to Smart Agriculture AI Platform API",
-        "docs": "/docs",
-        "health": "/api/health"
-    }
-
+# NOTE: no root ("/") route is defined on purpose. On Vercel this FastAPI app
+# serves the built React frontend (frontend/dist) through app.frontend()
+# below, and API routes always take priority over frontend files — a "/" JSON
+# route would therefore shadow the site's index page.
 @app.get("/api/health")
 def get_health():
     return {
@@ -121,3 +117,21 @@ def get_data_catalog():
     """Return public provenance metadata for the bundled starter datasets."""
     manifest_path = Path(__file__).resolve().parents[2] / "data" / "manifests" / "datasets.json"
     return {"datasets": json.loads(manifest_path.read_text(encoding="utf-8"))}
+
+# --- Vercel full-stack serving ------------------------------------------------
+# On Vercel this single FastAPI function handles every request: /api/* routes
+# above plus the built React frontend in frontend/dist (API routes always take
+# priority over frontend files, and the index.html fallback powers the SPA's
+# client-side paths such as /auth/google/callback). Locally the Vite dev server
+# on :5173 serves the frontend instead, so a missing local build directory
+# must never break API-only development runs.
+if hasattr(app, "frontend"):
+    try:
+        app.frontend(
+            "/",
+            directory="frontend/dist",
+            fallback="index.html",
+            check_dir=False,
+        )
+    except Exception as frontend_error:  # pragma: no cover - local-only safety
+        logger.warning("Frontend serving unavailable: %s", frontend_error)

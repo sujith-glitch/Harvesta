@@ -27,7 +27,15 @@ logger = logging.getLogger(__name__)
 
 # Workspace root paths (used by the local SQLite fallback)
 WORKSPACE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-DATA_DIR = os.path.join(WORKSPACE_ROOT, "data")
+
+# Serverless hosts (Vercel) run on a read-only filesystem where /tmp is the
+# only writable directory; the SQLite fallback must live there. Data stored in
+# /tmp is ephemeral per function instance — set DATABASE_URL (managed
+# PostgreSQL such as Supabase/Neon) for durable serverless storage.
+if os.getenv("VERCEL"):
+    DATA_DIR = "/tmp/harvesta-data"
+else:
+    DATA_DIR = os.path.join(WORKSPACE_ROOT, "data")
 os.makedirs(DATA_DIR, exist_ok=True)
 
 # Production deployments set DATABASE_URL (e.g. Render PostgreSQL).
@@ -53,7 +61,14 @@ if SQLALCHEMY_DATABASE_URL:
 else:
     DB_PATH = os.path.join(DATA_DIR, "smart_agriculture.db")
     SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
-    logger.info("DATABASE_URL not set - using local SQLite database.")
+    if os.getenv("VERCEL"):
+        logger.info(
+            "DATABASE_URL not set on Vercel - using per-instance SQLite at %s. "
+            "Set DATABASE_URL for durable storage across instances.",
+            DB_PATH,
+        )
+    else:
+        logger.info("DATABASE_URL not set - using local SQLite database.")
 
 IS_SQLITE = SQLALCHEMY_DATABASE_URL.startswith("sqlite")
 

@@ -21,9 +21,17 @@ ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp", "image/jpg"}
 ALLOWED_PIL_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 WORKSPACE_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-LOCAL_UPLOAD_DIR = os.path.abspath(
-    os.getenv("DISEASE_UPLOAD_DIR", os.path.join(WORKSPACE_ROOT, "data", "uploads", "disease_scans"))
+
+# Serverless hosts (Vercel) mount a read-only filesystem, so local uploads
+# must fall back to /tmp there. Images in /tmp are ephemeral per function
+# instance; enable SUPABASE_STORAGE_ENABLED for durable cross-instance scan
+# storage.
+_DEFAULT_UPLOAD_DIR = (
+    "/tmp/harvesta-uploads/disease_scans"
+    if os.getenv("VERCEL")
+    else os.path.join(WORKSPACE_ROOT, "data", "uploads", "disease_scans")
 )
+LOCAL_UPLOAD_DIR = os.path.abspath(os.getenv("DISEASE_UPLOAD_DIR") or _DEFAULT_UPLOAD_DIR)
 
 
 class ImageStorageService:
