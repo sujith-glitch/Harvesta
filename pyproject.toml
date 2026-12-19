@@ -10,7 +10,9 @@ entrypoint = "backend.app.main:app"
 [tool.vercel.scripts]
 # Build the React frontend before the FastAPI function is bundled.
 # Vercel serves frontend/dist through app.frontend() in backend/app/main.py.
-build = "node -v && npm -v && cd frontend && npm install --include=dev --no-audit --no-fund && npm run build"
+# NODE_ENV=development is set for the install so devDependencies (vite,
+# plugin-react) are not skipped by the container's production default.
+build = "cd frontend && NODE_ENV=development npm install --include=dev --no-audit --no-fund && node_modules/.bin/vite build"
 
 [tool.vercel.fastapi.static]
 # The SPA is public static output served from the CDN. Without this override,
