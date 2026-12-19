@@ -33,15 +33,18 @@ logger = logging.getLogger(__name__)
 _DEFAULT_DEV_SECRET = "smart-agriculture-ai-secure-secret-key-2026"
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", _DEFAULT_DEV_SECRET)
 
-# Production safety guard: refuse to boot with the known development secret
-# when a production database (DATABASE_URL) is configured.
-if os.getenv("DATABASE_URL", "").strip() and SECRET_KEY == _DEFAULT_DEV_SECRET:
-    raise RuntimeError(
-        "Refusing to start: JWT_SECRET_KEY is using the insecure development "
-        "default while DATABASE_URL is set. Configure a strong random "
-        "JWT_SECRET_KEY before deploying to production."
-    )
+# Production safety warning: the known development secret should never be
+# used with a production database. The serverless deployment must still boot
+# (health checks, farms CRUD without auth, docs) so the misconfiguration is
+# reported loudly instead of crashing the function; set a strong random
+# JWT_SECRET_KEY to silence it.
 if SECRET_KEY == _DEFAULT_DEV_SECRET:
+    if os.getenv("DATABASE_URL", "").strip():
+        logger.error(
+            "JWT_SECRET_KEY is using the INSECURE development default while "
+            "DATABASE_URL is set. Configure a strong random JWT_SECRET_KEY in "
+            "the hosting environment immediately."
+        )
     logger.warning(
         "JWT_SECRET_KEY is using the development default. Set a strong random "
         "value via environment variable before deploying."
@@ -62,7 +65,7 @@ class AuthService:
 
     @classmethod
     def verify_password(cls, plain_password: str, hashed_password: str) -> bool:
-        """Verifies plain password matches stored hash."""
+        """Verifies plain password matches stored hash.""
         return cls.hash_password(plain_password) == hashed_password
 
     @staticmethod

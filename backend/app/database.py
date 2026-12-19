@@ -51,6 +51,10 @@ if SQLALCHEMY_DATABASE_URL.startswith("file:"):
     SQLALCHEMY_DATABASE_URL = f"sqlite:///{_file_path}"
     logger.info("Normalized Prisma-style DATABASE_URL to a SQLite URL.")
 
+# SQLite fallback location (always defined: the engine fallback below uses it
+# even when DATABASE_URL initially points at PostgreSQL).
+DB_PATH = os.path.join(DATA_DIR, "smart_agriculture.db")
+
 if SQLALCHEMY_DATABASE_URL:
     # Render/heroku style URLs may omit the driver scheme segment
     if SQLALCHEMY_DATABASE_URL.startswith("postgres://"):
@@ -59,7 +63,6 @@ if SQLALCHEMY_DATABASE_URL:
         )
     logger.info("Using external database from DATABASE_URL environment variable.")
 else:
-    DB_PATH = os.path.join(DATA_DIR, "smart_agriculture.db")
     SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
     if os.getenv("VERCEL"):
         logger.info(
@@ -74,22 +77,28 @@ IS_SQLITE = SQLALCHEMY_DATABASE_URL.startswith("sqlite")
 
 # SQLite needs check_same_thread=False for FastAPI multithreading;
 # PostgreSQL engines must not receive SQLite-specific connect args.
-# SQLite needs check_same_thread=False for FastAPI multithreading;
-# PostgreSQL engines must not receive SQLite-specific connect args.
-if IS_SQLITE:
-    engine = create_engine(
-        SQLALCHEMY_DATABASE_URL,
-        connect_args={"check_same_thread": False},
-        pool_pre_ping=True,
-    )
-else:
+def _create_engines(url):
+    if url.startswith("sqlite"):
+        return create_engine(url, connect_args={"check_same_thread": False}, pool_pre_ping=True)
     # Supabase pooler connections can be closed while the app is idle. Recycle
     # them before the provider's idle timeout and ping them before each use.
-    engine = create_engine(
-        SQLALCHEMY_DATABASE_URL,
-        pool_pre_ping=True,
-        pool_recycle=300,
+    return create_engine(url, pool_pre_ping=True, pool_recycle=300)
+
+try:
+    engine = _create_engines(SQLALCHEMY_DATABASE_URL)
+except Exception as engine_error:
+    # A missing database driver or an invalid DATABASE_URL must never keep the
+    # whole API service from booting: fall back to per-instance SQLite so the
+    # health check and non-database endpoints stay available while the
+    # configuration is fixed.
+    logger.error(
+        "Could not create the database engine for %s (%s). Falling back to "
+        "per-instance SQLite at /tmp; set DATABASE_URL to a reachable managed "
+        "PostgreSQL for durable storage.",
+        SQLALCHEMY_DATABASE_URL.split("@")[-1] if "@" in SQLALCHEMY_DATABASE_URL else "database",
+        engine_error,
     )
+    engine = _create_engines(f"sqlite:///{DB_PATH}")
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
