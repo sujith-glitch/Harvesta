@@ -1,140 +1,91 @@
-# Harvesta — Smart Agriculture AI: Production Deployment Guide
+# Harvesta Deployment Guide — Vercel Full-Stack (Render Removed)
 
-This guide deploys the full stack:
+This guide deploys the entire Harvesta platform — FastAPI backend, React/Vite
+frontend, and the bundled ML models — as **one Vercel project**. The old
+Render backend (which slept after 15 minutes of inactivity and produced
+"Failed to fetch" errors) has been removed completely.
 
-| Layer | Host | URL |
-| --- | --- | --- |
-| Frontend (React + Vite) | Vercel | https://harvesta-alpha.vercel.app |
-| Backend (FastAPI) | Render (free plan) | https://smart-agriculture-api.onrender.com |
-| Database | Supabase PostgreSQL | pooler URL kept in Render env vars |
+## Architecture
 
-The root `vercel.json` proxies all `/api/*` requests from the Vercel site to the
-Render backend, so the browser only ever talks to one origin (no CORS issues,
-no `VITE_API_BASE_URL` needed in production).
-
----
-
-## STEP 0 — Fix the backend 503 first (IMPORTANT)
-
-If `https://smart-agriculture-api.onrender.com/api/health` returns **503 with
-`x-render-routing: hibernate-wake-error`**, the service is failing to boot.
-Work through this checklist in order:
-
-1. **`JWT_SECRET_KEY` must be set on Render.** The backend refuses to start in
-   production with the development default while `DATABASE_URL` is set.
-   Generate one:
-   ```
-   python -c "import secrets; print(secrets.token_hex(32))"
-   ```
-   Render Dashboard → your service → Environment → add `JWT_SECRET_KEY`.
-2. **Un-pause Supabase.** Free Supabase projects pause after ~7 idle days and
-   the backend cannot reach `DATABASE_URL`. Supabase dashboard → your project →
-   Restore. (After un-pausing, redeploy the Render service once.)
-3. **Redeploy** after any env change: Render Dashboard → Manual Deploy →
-   Deploy latest commit. Watch the deploy logs for the boot error.
-
-Verify with: `curl https://smart-agriculture-api.onrender.com/api/health` →
-`{"status":"ok",...}`.
-
----
-
-## STEP 1 — Deploy the backend on Render
-
-Render Dashboard → **New → Blueprint** → select this repository (`Harvesta`).
-Render reads `render.yaml` (service name `smart-agriculture-api`, start command
-`uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`, health check
-`/api/health`).
-
-### Required environment variables (Render → Environment)
-
-| Variable | Value |
+| Piece | Where it runs |
 | --- | --- |
-| `DATABASE_URL` | Supabase **pooler** URL: `postgresql://postgres.<ref>:<pwd>@aws-0-<region>.pooler.supabase.com:6543/postgres` |
-| `JWT_SECRET_KEY` | Strong random secret (see STEP 0) — **required** |
-| `FRONTEND_URL` | `https://harvesta-alpha.vercel.app` |
-| `RESEND_API_KEY` | API key from https://resend.com (email verification mail) |
-| `RESEND_FROM_EMAIL` | e.g. `Harvesta <onboarding@resend.dev>` or your verified domain |
-| `GOOGLE_CLIENT_ID` | from STEP 4 |
-| `GOOGLE_CLIENT_SECRET` | from STEP 4 |
-| `GOOGLE_REDIRECT_URI` | `https://smart-agriculture-api.onrender.com/api/auth/google/callback` |
-| `LOCAL_AI_MODE` | `offline` (default; Render cannot host Ollama) |
+| React/Vite SPA (`frontend/`) | Built during deploy, served from the Vercel CDN via `app.frontend()` in `backend/app/main.py` |
+| FastAPI API (`backend/`) | One Vercel Function (Python runtime, Fluid compute) — entrypoint `backend.app.main:app` (set in `pyproject.toml`) |
+| ML models (`ml/models/*.joblib`) | Bundled inside the function |
+| Starter datasets (`data/`) | Bundled inside the function |
+| Database | PostgreSQL via `DATABASE_URL` when set; otherwise per-instance SQLite in `/tmp` (ephemeral on serverless) |
 
-Optional: `CORS_EXTRA_ORIGINS` — comma-separated extra origins. The Vercel
-production domain is already allowed by default; same-origin proxying means
-CORS only matters for direct API calls.
+**Live URL:** https://harvesta-alpha.vercel.app
+**Health check:** https://harvesta-alpha.vercel.app/api/health
 
----
+Repo configuration files:
 
-## STEP 2 — Deploy the frontend on Vercel
+| File | Purpose |
+| --- | --- |
+| `pyproject.toml` | `tool.vercel.entrypoint` (FastAPI app), build script (`cd frontend && npm install && npm run build`), static CDN settings |
+| `vercel.json` | Function config: `maxDuration: 60`, `memory: 2048`, bundle `excludeFiles` |
+| `requirements.txt` | Serverless runtime dependencies (Vercel detects FastAPI here) |
+| `backend/app/main.py` | `app.frontend("/", directory="frontend/dist", fallback="index.html")` — SPA paths like `/auth/google/callback` serve `index.html`; `/api/*` routes always take priority |
 
-Vercel → **Add New → Project** → import the **same GitHub repository** with
-these settings (the root `vercel.json` already encodes them):
+## Step 1 — Environment Variables (Vercel Dashboard)
 
-- Framework Preset: **Vite**
-- Root Directory: **repo root** (NOT `frontend/` — the build command cds into it)
-- Build Command: `cd frontend && npm install && npm run build`
-- Output Directory: `frontend/dist`
-- Environment Variables: none required. Do **not** set `VITE_API_BASE_URL`;
-   leaving it unset makes the site call `/api/*` on its own origin, which
-   `vercel.json` rewrites to the Render backend.
+Vercel → your `harvesta` project → **Settings → Environment Variables**.
+Add each for Production (and Preview if you want it there too):
 
-Every push to `main` redeploys automatically.
+| Variable | Required | Value |
+| --- | --- | --- |
+| `JWT_SECRET_KEY` | Strongly recommended | `python -c "import secrets; print(secrets.token_hex(32))"` — the app refuses the dev default **if** `DATABASE_URL` is also set |
+| `DATABASE_URL` | Optional but recommended | Managed PostgreSQL pooler URL (Supabase/Neon). Without it the app uses per-instance SQLite in `/tmp` — accounts/data disappear when the instance recycles |
+| `FRONTEND_URL` | Recommended | `https://harvesta-alpha.vercel.app` (used in verification/reset email links) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For Google login | From Google Cloud Console (Step 2) |
+| `GOOGLE_REDIRECT_URI` | With Google login | `https://harvesta-alpha.vercel.app/api/auth/google/callback` |
+| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | For emails | Free tier at https://resend.com; `onboarding@resend.dev` works for sandbox testing |
 
----
+After adding variables, redeploy once: Deployments → latest → ⋯ → **Redeploy**.
 
-## STEP 3 — Email delivery (Resend)
+## Step 2 — Google OAuth 2.0 (Continue with Google)
 
-1. Create a free account at https://resend.com and copy the API key.
-2. (Optional, recommended) Verify your own domain in Resend and use it in
-   `RESEND_FROM_EMAIL`. Without a verified domain you can still send from
-   `onboarding@resend.dev` in test mode.
-3. Set `RESEND_API_KEY` + `RESEND_FROM_EMAIL` on Render. Legacy Gmail SMTP
-   (`SMTP_*` variables) also still works as a fallback.
+1. Google Cloud Console → APIs & Services → Credentials → **Create Credentials → OAuth client ID**, type **Web application**.
+2. **Authorized redirect URI:** `https://harvesta-alpha.vercel.app/api/auth/google/callback`
+   (the old Render callback `https://smart-agriculture-api.onrender.com/...` is no longer used — remove it).
+3. Copy the client ID/secret into the Vercel environment variables from Step 1.
+4. The "Continue with Google" button only appears on the login screen when
+   both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (check via
+   `GET /api/auth/google/status`).
 
----
+## Step 3 — Deploy
 
-## STEP 4 — Google login ("Continue with Google")
+The project is Git-linked to `sujith-glitch/Harvesta`: **every push to `main`
+auto-deploys**. Verify after a deploy:
 
-1. Google Cloud Console → **APIs & Services → OAuth consent screen** →
-   External → add your Google account as a test user.
-2. **Credentials → Create Credentials → OAuth client ID** → type **Web
-   application**.
-3. Authorized redirect URIs — add **exactly** (no trailing slash):
-   ```
-   https://smart-agriculture-api.onrender.com/api/auth/google/callback
-   ```
-   and for local development also `http://localhost:8000/api/auth/google/callback`.
-4. Copy the Client ID and Secret into Render env vars
-   (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) and redeploy.
-5. The **Continue with Google** button appears on the login page only when
-   `GET /api/auth/google/status` reports `configured: true`, so the site hides
-   it gracefully until this step is complete.
-
-Flow: login button → backend `/api/auth/google/login` → Google consent →
-backend `/api/auth/google/callback` (creates or links the farmer account,
-issues the app JWT) → browser lands on
-`https://harvesta-alpha.vercel.app/auth/google/callback?token=...` → dashboard.
-Existing farmer accounts are matched by email and linked automatically; new
-Google users get a verified account with a random unusable password.
-
----
-
-## STEP 5 — Post-deployment verification
-
-- [ ] `https://smart-agriculture-api.onrender.com/api/health` → `{"status":"ok"}`
-- [ ] `https://harvesta-alpha.vercel.app` loads the login page without console errors
-- [ ] Signup → four-digit code email arrives (Resend) → account created
-- [ ] Login → dashboard renders farm/crop data
-- [ ] `Continue with Google` button visible (after STEP 4) → round trip lands in dashboard
-- [ ] Forgot-password link email arrives
+```bash
+curl https://harvesta-alpha.vercel.app/api/health
+# {"status":"ok","service":"Smart Agriculture AI Platform"}
+```
 
 ## Troubleshooting
 
-| Symptom | Cause / fix |
+| Symptom | Cause / Fix |
 | --- | --- |
-| 503 `hibernate-wake-error` on the API | STEP 0 checklist: `JWT_SECRET_KEY` set? Supabase un-paused? |
-| "Failed to fetch" on the site | The Render backend is down (see above). The frontend itself is fine. |
-| Google button hidden on login page | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` missing on Render, or backend unreachable. Check `/api/auth/google/status`. |
-| Google error `redirect_uri_mismatch` | The URI in Google Cloud Console must byte-match `GOOGLE_REDIRECT_URI` (see STEP 4). |
-| Verification emails not arriving | Check `RESEND_API_KEY`, sender domain verification, and Render logs. |
-| Render deploy succeeds but health check fails | Read the boot log: usually a missing `JWT_SECRET_KEY` or unreachable `DATABASE_URL`. |
+| First request after idle takes a few seconds | Normal serverless cold start (seconds, vs Render's 50s+ wake-up). Fluid compute keeps instances warm. |
+| Signup/login works, data disappears later | `DATABASE_URL` not set → ephemeral `/tmp` SQLite. Add a managed Postgres URL in Vercel env. |
+| "Continue with Google" button not shown | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not set in Vercel env (`/api/auth/google/status` returns `configured: false`). |
+| Google login fails with `redirect_uri_mismatch` | The redirect URI in Google Cloud Console differs from `https://harvesta-alpha.vercel.app/api/auth/google/callback`. |
+| Password reset / verification emails fail | Set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (or the SMTP_* variables). |
+| Disease scan photo disappears | On Vercel, scans save to `/tmp` per instance. Enable `SUPABASE_STORAGE_ENABLED` for durable storage. |
+| 500s on API calls | Check logs: Vercel dashboard → project → **Logs**, filter by path. |
+| Build fails | Deployments → failed build → logs; the frontend build is `cd frontend && npm install && npm run build`. |
+
+## Local Development (unchanged)
+
+```bash
+# Terminal 1 — API on :8000 (uses backend/requirements.txt, local SQLite)
+uvicorn backend.app.main:app --reload
+
+# Terminal 2 — Vite dev server on :5173 (proxies /api)
+cd frontend && npm run dev
+```
+
+The Vite dev server and the deployed site both call the API with relative
+`/api/*` paths, so no configuration difference exists between local and
+production.
