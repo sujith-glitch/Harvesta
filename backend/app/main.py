@@ -5,6 +5,7 @@ import os
 import json
 import logging
 from pathlib import Path
+from urllib.parse import parse_qs
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,46 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class _OriginalPathRestorer:
+    """
+    Pure ASGI middleware that restores the original request path when Vercel
+    routing rewrites forward it as a query parameter.
+
+    On Vercel, `vercel.json` routes ``/api/foo?bar=1`` to the app as
+    ``/api/index?path=foo`` (the original query string is merged in). The
+    FastAPI router must see ``/api/foo``, so the forwarded ``path`` value is
+    written back into the ASGI scope. When no ``path`` parameter is present —
+    direct routing (the FastAPI framework preset) or local development — this
+    middleware is a no-op.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            restored = self._restored_path(scope)
+            if restored is not None and scope.get("path") != restored:
+                scope = dict(scope)
+                scope["path"] = restored
+                scope["raw_path"] = restored.encode("utf-8")
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _restored_path(scope):
+        query_string = (scope.get("query_string") or b"").decode("utf-8", "replace")
+        if query_string:
+            forwarded = (parse_qs(query_string).get("path") or [""])[0]
+            if forwarded:
+                return "/api/" + forwarded.lstrip("/")
+        return None
+
+
+# Registered last so it wraps the CORS middleware: the original path must be
+# restored before anything downstream (CORS, routing) observes the request.
+app.add_middleware(_OriginalPathRestorer)
 
 # Register API Routers
 app.include_router(ai_router)
