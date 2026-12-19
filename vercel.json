@@ -1,12 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "fluid": true,
   "framework": "vite",
   "buildCommand": "cd frontend && npm install --include=dev --no-audit --no-fund && npm run build",
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
-      "maxDuration": 60,
-      "memory": 2048
+      "maxDuration": 60
     }
   },
   "rewrites": [
