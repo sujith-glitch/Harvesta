@@ -65,7 +65,7 @@ class AuthService:
 
     @classmethod
     def verify_password(cls, plain_password: str, hashed_password: str) -> bool:
-        """Verifies plain password matches stored hash.""
+        """Verifies plain password matches stored hash."""
         return cls.hash_password(plain_password) == hashed_password
 
     @staticmethod
