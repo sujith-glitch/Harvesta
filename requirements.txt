@@ -2,6 +2,8 @@
 # The full development toolchain (matplotlib, jupyter, pytest) is not
 # imported at runtime and stays out to keep the service bundle under the
 # 500 MB limit.
+# Both PostgreSQL drivers are included: SQLAlchemy 2.1 prefers psycopg 3,
+# while psycopg2-binary covers cached runtimes that ship without it.
 fastapi>=0.110.0
 uvicorn>=0.28.0
 pandas>=2.2.0
@@ -10,6 +12,7 @@ scikit-learn>=1.4.0
 pydantic>=2.6.0
 sqlalchemy>=2.0.0
 psycopg[binary]>=3.1.0
+psycopg2-binary>=2.9.9
 pyjwt>=2.8.0
 passlib>=1.7.4
 bcrypt>=4.0.0

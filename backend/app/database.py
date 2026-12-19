@@ -75,9 +75,36 @@ else:
 
 IS_SQLITE = SQLALCHEMY_DATABASE_URL.startswith("sqlite")
 
+
+def _with_available_driver(url: str) -> str:
+    """
+    Ensures the PostgreSQL URL names a driver that is actually installed.
+
+    SQLAlchemy 2.1 defaults the ``postgresql://`` scheme to the psycopg 3
+    dialect; when only psycopg2 is present in the runtime the URL is rewritten
+    to ``postgresql+psycopg2://`` (and vice versa) so engine creation never
+    fails on a missing driver. SQLite URLs pass through unchanged.
+    """
+    if not url.startswith("postgresql"):
+        return url
+    if "+psycopg2" in url or "+psycopg" in url:
+        return url  # Driver already pinned explicitly.
+    try:
+        import psycopg  # noqa: F401  (psycopg 3 available)
+        return url
+    except ImportError:
+        pass
+    try:
+        import psycopg2  # noqa: F401  (legacy driver available)
+        return url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    except ImportError:
+        return url
+
+
 # SQLite needs check_same_thread=False for FastAPI multithreading;
 # PostgreSQL engines must not receive SQLite-specific connect args.
 def _create_engines(url):
+    url = _with_available_driver(url)
     if url.startswith("sqlite"):
         return create_engine(url, connect_args={"check_same_thread": False}, pool_pre_ping=True)
     # Supabase pooler connections can be closed while the app is idle. Recycle
