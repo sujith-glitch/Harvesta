@@ -126,6 +126,29 @@ except Exception as engine_error:
         engine_error,
     )
     engine = _create_engines(f"sqlite:///{DB_PATH}")
+    SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
+    IS_SQLITE = True
+
+if not IS_SQLITE:
+    # Boot-time connectivity probe: a paused/deleted managed database (the
+    # pooler resolves but rejects the tenant) must not break every request.
+    # When the probe fails the service degrades to per-instance SQLite; the
+    # next cold start re-probes, so fixing (or resuming) the database restores
+    # it automatically without a redeploy.
+    try:
+        with engine.connect() as probe_conn:
+            probe_conn.execute(text("SELECT 1"))
+        logger.info("Database connectivity probe OK.")
+    except Exception as probe_error:
+        logger.error(
+            "DATABASE_URL is not reachable (%s). Falling back to per-instance "
+            "SQLite at /tmp — resume the managed database or update "
+            "DATABASE_URL, then redeploy (or wait for the next cold start).",
+            probe_error,
+        )
+        engine = _create_engines(f"sqlite:///{DB_PATH}")
+        SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
+        IS_SQLITE = True
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
