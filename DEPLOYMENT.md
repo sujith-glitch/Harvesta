@@ -54,7 +54,7 @@ Vercel → project `harvesta` → **Settings → Environment Variables**:
 | `JWT_SECRET_KEY` | Strongly recommended | `python -c "import secrets; print(secrets.token_hex(32))"` — currently the dev default is used with a loud warning in the logs |
 | `FRONTEND_URL` | Recommended | `https://harvesta-alpha.vercel.app` (verification/reset email links) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | For Google login | From Google Cloud Console (Step 3) |
-| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | For emails | Free tier at https://resend.com |
+| `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | For emails | Free tier at https://resend.com (recommended on Vercel; Gmail SMTP also works). Without any email transport the server runs in **offline mode** — no email leaves the server, which is why the verification email "never arrives". Full walkthrough: `docs/LOGIN_SETUP_GUIDE.md` |
 
 After adding variables, redeploy once (Deployments → latest → ⋯ → Redeploy).
 
@@ -66,8 +66,11 @@ After adding variables, redeploy once (Deployments → latest → ⋯ → Redepl
    `https://harvesta-alpha.vercel.app/api/auth/google/callback`
    (remove the old Render callback — it is no longer used).
 3. Copy the client ID/secret into the Vercel environment variables.
-4. The "Continue with Google" button appears on the login screen only when
-   both values are set (`GET /api/auth/google/status` → `configured: true`).
+4. The "Continue with Google" button is now **always visible** on the login
+   screen. When both values are set (`GET /api/auth/google/status` →
+   `configured: true`) it starts the OAuth flow using the Google account
+   already signed in to the browser — no password needed. When they are not
+   set, clicking it shows an actionable message instead of silently hiding.
 
 ## Verify a deployment
 
@@ -82,7 +85,8 @@ curl https://harvesta-alpha.vercel.app/api/health
 | --- | --- |
 | Signup/login works, data disappears later | DATABASE_URL unreachable → per-instance SQLite fallback. Resume/replace the database (Step 1). |
 | 500s on every request | Inspect logs (Vercel → project → Logs, filter `service=backend`); the backend reports the exact failing import or DB error. |
-| "Continue with Google" button missing | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not set (`/api/auth/google/status` → `configured: false`). |
+| "Continue with Google" click says not configured | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not set (`/api/auth/google/status` → `configured: false`). See Step 3. |
+| Verification / reset email never arrives | No email transport configured (offline mode). Set `RESEND_API_KEY` (recommended) or Gmail SMTP `SMTP_USERNAME`/`SMTP_PASSWORD` — see `docs/LOGIN_SETUP_GUIDE.md`. The registration screen shows an "Offline mode" banner when this is the case. |
 | Google login `redirect_uri_mismatch` | Redirect URI in Google Cloud Console must match `https://harvesta-alpha.vercel.app/api/auth/google/callback`. |
 | Disease scan photo disappears | Scans save to `/tmp` per instance. Enable `SUPABASE_STORAGE_ENABLED` for durable storage. |
 | Build fails | Deployments → failed build → logs; the frontend service builds with `npm install && npm run build` inside `frontend/`. |
