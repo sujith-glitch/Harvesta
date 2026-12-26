@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { User, Mail, Sprout, MailCheck, AlertTriangle, ArrowRight, Loader2, RefreshCw, Lock, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { User, Mail, Sprout, MailCheck, AlertTriangle, ArrowRight, Loader2, RefreshCw, Lock, CheckCircle2, ShieldCheck, Info } from 'lucide-react';
 import { completeRegistration, getRegistrationStatus, resendVerificationEmail, verifyRegistrationOtp } from '../services/api';
 
 const REGISTRATION_SESSION_KEY = 'harvesta_pending_registration';
@@ -30,6 +30,10 @@ export function Signup({ onSignupSuccess, onRegistrationComplete, onSwitchToLogi
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isCompleting, setIsCompleting] = useState(false);
+  // Offline-mode diagnostics: whether a real email transport exists and,
+  // with DEV_SHOW_CODES=true on the server, the dev-only code itself.
+  const [emailDelivery, setEmailDelivery] = useState('');
+  const [devCode, setDevCode] = useState('');
 
   useEffect(() => {
     if (resendCooldown <= 0) return undefined;
@@ -75,6 +79,9 @@ export function Signup({ onSignupSuccess, onRegistrationComplete, onSwitchToLogi
       setRegisteredEmail(normalizedEmail);
       setSetupToken(res.setup_token);
       setRegistrationState('waiting_for_otp');
+      setEmailDelivery(res.email_delivery || '');
+      setDevCode(res.dev_verification_code || '');
+      if (res.dev_verification_code) setOtp(res.dev_verification_code);
       sessionStorage.setItem(REGISTRATION_SESSION_KEY, JSON.stringify({
         email: normalizedEmail,
         setupToken: res.setup_token,
@@ -143,8 +150,10 @@ export function Signup({ onSignupSuccess, onRegistrationComplete, onSwitchToLogi
     try {
       const res = await resendVerificationEmail(registeredEmail);
       setResendStatus(res.message || 'A new four-digit code has been sent.');
+      setEmailDelivery(res.email_delivery || '');
+      setDevCode(res.dev_verification_code || '');
       setRegistrationState('waiting_for_otp');
-      setOtp('');
+      setOtp(res.dev_verification_code ? res.dev_verification_code : '');
       setError('');
       setResendCooldown(60);
     } catch (err) {
@@ -269,6 +278,26 @@ export function Signup({ onSignupSuccess, onRegistrationComplete, onSwitchToLogi
               The code expires in 10 minutes.
             </p>
           </div>
+          {devCode ? (
+            <div className="alert-h" style={{ marginTop: 12 }}>
+              <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <p>
+                <strong className="strong-600">Offline mode (no SMTP configured):</strong> the email cannot leave this
+                server, so the code is shown here for local testing only — <strong className="strong-600">{devCode}</strong>.
+                For real emails set SMTP_USERNAME / SMTP_PASSWORD in backend/.env (see docs/LOGIN_SETUP_GUIDE.md).
+              </p>
+            </div>
+          ) : emailDelivery === 'offline' ? (
+            <div className="alert-h" style={{ marginTop: 12 }}>
+              <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <p>
+                This server has no email transport configured, so the code email cannot arrive.
+                Configure SMTP credentials in backend/.env (see docs/LOGIN_SETUP_GUIDE.md), or enable
+                DEV_SHOW_CODES=true for local testing. The four-digit code is also printed in the
+                backend server console.
+              </p>
+            </div>
+          ) : null}
           <form onSubmit={handleVerifyOtp} style={{ marginTop: 16 }}>
             <div className="form-group-h" style={{ marginBottom: 14 }}>
               <label htmlFor="verificationCode" className="form-label-h">Verification Code</label>

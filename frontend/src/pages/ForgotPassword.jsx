@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { forgotPassword } from '../services/api';
-import { KeyRound, Mail, AlertTriangle, MailCheck, ArrowLeft, Loader2, ArrowRight } from 'lucide-react';
+import { KeyRound, Mail, AlertTriangle, MailCheck, ArrowLeft, Loader2, ArrowRight, Info } from 'lucide-react';
 
 export function ForgotPassword({ onSwitchToLogin }) {
   const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  // Offline-mode diagnostics returned by the API ("resend"/"smtp"/"offline").
+  const [emailDelivery, setEmailDelivery] = useState('');
+  const [devResetToken, setDevResetToken] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,6 +24,8 @@ export function ForgotPassword({ onSwitchToLogin }) {
     try {
       const res = await forgotPassword(email.trim());
       setSuccessMessage(res.message || 'If an account exists for this email, a password reset link has been sent.');
+      setEmailDelivery(res.email_delivery || '');
+      setDevResetToken(res.dev_reset_token || '');
     } catch (err) {
       setError(err.message || 'Failed to send reset email. Please try again.');
     } finally {
@@ -55,6 +60,33 @@ export function ForgotPassword({ onSwitchToLogin }) {
             {successMessage}
           </div>
         )}
+
+        {devResetToken ? (
+          <div className="alert-h" style={{ marginTop: 12 }}>
+            <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <p>
+              <strong className="strong-600">Offline mode (no SMTP configured):</strong> the reset email cannot leave
+              this server, so the reset link is shown here for local testing only. Set SMTP credentials in
+              backend/.env (see docs/LOGIN_SETUP_GUIDE.md) to receive real emails.
+            </p>
+            <a
+              href={`/reset-password?token=${encodeURIComponent(devResetToken)}`}
+              className="btn-pill"
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 10, textDecoration: 'none', width: '100%' }}
+            >
+              Open Password Reset Page <ArrowRight size={14} />
+            </a>
+          </div>
+        ) : successMessage && emailDelivery === 'offline' ? (
+          <div className="alert-h" style={{ marginTop: 12 }}>
+            <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <p>
+              This server has no email transport configured, so the reset email cannot arrive.
+              Configure SMTP credentials in backend/.env (see docs/LOGIN_SETUP_GUIDE.md), or enable
+              DEV_SHOW_CODES=true for local testing.
+            </p>
+          </div>
+        ) : null}
 
         {!successMessage && (
           <form onSubmit={handleSubmit} style={{ marginTop: 4 }}>

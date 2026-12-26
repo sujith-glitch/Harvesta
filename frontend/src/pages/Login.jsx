@@ -34,6 +34,13 @@ export function Login({ onLogin, onSwitchToSignup, onSwitchToForgotPassword }) {
   }, []);
 
   const handleGoogleLogin = () => {
+    if (!isGoogleReady) {
+      setError(
+        'Google sign-in is not configured on this server yet. The admin must set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (see DEPLOYMENT.md / docs/LOGIN_SETUP_GUIDE.md) — after that, this button logs you in with the Google account already signed in to this browser.'
+      );
+      return;
+    }
+    setError('');
     window.location.href = googleLoginUrl();
   };
 
@@ -193,41 +200,46 @@ export function Login({ onLogin, onSwitchToSignup, onSwitchToForgotPassword }) {
             )}
           </button>
 
-          {/* Continue with Google (visible only when the backend configured it) */}
-          {isGoogleReady && (
-            <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18 }}>
-                <span className="divider-h" style={{ flex: 1, margin: 0 }} />
-                <span className="muted" style={{ fontSize: 11.5 }}>or</span>
-                <span className="divider-h" style={{ flex: 1, margin: 0 }} />
-              </div>
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={isLoading || isDemoLoading}
-                style={{
-                  width: '100%',
-                  marginTop: 14,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 10,
-                  padding: '11px 16px',
-                  borderRadius: 999,
-                  border: '1.5px solid rgba(15, 23, 42, 0.14)',
-                  background: '#FFFFFF',
-                  color: 'var(--c-ink-900)',
-                  fontWeight: 600,
-                  fontSize: 13.5,
-                  cursor: 'pointer',
-                  boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
-                  transition: 'all 0.18s ease',
-                }}
-              >
-                <GoogleIcon /> Continue with Google
-              </button>
-            </>
-          )}
+          {/* Continue with Google — always visible. When the server has not
+              configured OAuth yet, clicking it explains exactly what is missing
+              instead of hiding the feature silently. */}
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 18 }}>
+              <span className="divider-h" style={{ flex: 1, margin: 0 }} />
+              <span className="muted" style={{ fontSize: 11.5 }}>or</span>
+              <span className="divider-h" style={{ flex: 1, margin: 0 }} />
+            </div>
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={isLoading || isDemoLoading}
+              style={{
+                width: '100%',
+                marginTop: 14,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 10,
+                padding: '11px 16px',
+                borderRadius: 999,
+                border: '1.5px solid rgba(15, 23, 42, 0.14)',
+                background: '#FFFFFF',
+                color: 'var(--c-ink-900)',
+                fontWeight: 600,
+                fontSize: 13.5,
+                cursor: 'pointer',
+                boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
+                transition: 'all 0.18s ease',
+              }}
+            >
+              <GoogleIcon /> Continue with Google
+            </button>
+            <p className="muted" style={{ textAlign: 'center', fontSize: 11.5, marginTop: 8 }}>
+              {isGoogleReady
+                ? 'Uses the Google account already signed in to this browser — no password needed.'
+                : 'Requires one-time GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET setup on the server.'}
+            </p>
+          </>
 
           {/* Demo Login — only available when VITE_ENABLE_DEMO_MODE=true */}
           {import.meta.env.VITE_ENABLE_DEMO_MODE === 'true' && (
