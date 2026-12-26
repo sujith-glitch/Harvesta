@@ -7,7 +7,7 @@ import hmac
 import secrets
 import uuid
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Optional, Dict
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -96,6 +96,10 @@ class SignupResponse(BaseModel):
     email: str
     is_verified: bool = False
     setup_token: str
+    # Transport actually used for the verification code ("resend"/"smtp"/"offline").
+    email_delivery: str = "offline"
+    # Only present when offline mode + DEV_SHOW_CODES=true (local testing convenience).
+    dev_verification_code: Optional[str] = None
 
 class ResendVerificationRequest(BaseModel):
     email: EmailStr = Field(..., description="Registered farmer email address")
@@ -122,6 +126,25 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., description="Password reset token from the email link")
     new_password: str = Field(..., min_length=6, description="New account password (minimum 6 characters)")
+
+
+def _dev_code_payload(verification_code: Optional[str]) -> Dict:
+    """Fields describing whether the code email could actually be delivered.
+
+    In offline mode (no SMTP/Resend configured) the code never leaves the server,
+    which is why registrations appear to "never receive the email". With
+    DEV_SHOW_CODES=true the code is also returned in the response so the flow
+    can be completed locally without a mailbox.
+    """
+    channel = EmailService.delivery_channel()
+    payload = {"email_delivery": channel}
+    if (
+        channel == "offline"
+        and EmailService.dev_exposure_enabled()
+        and verification_code
+    ):
+        payload["dev_verification_code"] = verification_code
+    return payload
 
 
 def _registration_user_from_token(setup_token: str, db: Session) -> User:
@@ -156,6 +179,7 @@ def _hash_verification_code(code: str) -> str:
 @router.post(
     "/signup",
     response_model=SignupResponse,
+    response_model_exclude_none=True,
     status_code=status.HTTP_201_CREATED,
     summary="Register New Farmer Account"
 )
@@ -187,8 +211,12 @@ def signup(request_data: SignupRequest, db: Session = Depends(get_db)):
                     existing_user.full_name,
                     verification_code,
                 )
+            else:
+                # Inside the cooldown window a new code is NOT generated; never
+                # expose a stale code through the dev convenience path.
+                verification_code = None
 
-            return {
+            response = {
                 "message": (
                     "This registration is waiting for email verification. "
                     "Please enter the newest four-digit code sent by Harvesta."
@@ -200,6 +228,8 @@ def signup(request_data: SignupRequest, db: Session = Depends(get_db)):
                     existing_user.email,
                 ),
             }
+            response.update(_dev_code_payload(verification_code))
+            return response
 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -253,7 +283,7 @@ def signup(request_data: SignupRequest, db: Session = Depends(get_db)):
     # Trigger HTML verification-code email.
     EmailService.send_verification_email(new_user.email, new_user.full_name, verification_code)
 
-    return {
+    response = {
         "message": "Account registered successfully. Enter the four-digit code sent to your email.",
         "email": new_user.email,
         "is_verified": False,
@@ -262,6 +292,8 @@ def signup(request_data: SignupRequest, db: Session = Depends(get_db)):
             new_user.email,
         ),
     }
+    response.update(_dev_code_payload(verification_code))
+    return response
 
 
 @router.post(
@@ -729,10 +761,12 @@ def resend_verification(request_data: ResendVerificationRequest, db: Session = D
 
     EmailService.send_verification_email(user.email, user.full_name, verification_code)
 
-    return {
+    response = {
         "status": "success",
         "message": "A new four-digit verification code was sent. Please check your inbox."
     }
+    response.update(_dev_code_payload(verification_code))
+    return response
 
 
 @router.post(
@@ -747,13 +781,16 @@ def forgot_password(request_data: ForgotPasswordRequest, db: Session = Depends(g
     if not user or not user.is_verified:
         return {
             "status": "success",
-            "message": FORGOT_PASSWORD_GENERIC_MESSAGE
+            "message": FORGOT_PASSWORD_GENERIC_MESSAGE,
+            # Same transport report for known and unknown emails so responses
+            # stay byte-identical (anti-enumeration) in every mode.
+            "email_delivery": EmailService.delivery_channel(),
         }
 
     if user.reset_sent_at:
         elapsed = (datetime.utcnow() - user.reset_sent_at).total_seconds()
         if elapsed < RESET_REQUEST_COOLDOWN_SECONDS:
-            remaining = int(RESET_REQUEST_COOLDOWN_SECONDS - elapsed)
+            remaining = int(RESEND_COOLDOWN_SECONDS - elapsed)
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"Please wait {remaining} seconds before requesting another password reset email."
@@ -770,10 +807,22 @@ def forgot_password(request_data: ForgotPasswordRequest, db: Session = Depends(g
 
     EmailService.send_password_reset_email(user.email, user.full_name, raw_token)
 
-    return {
+    response = {
         "status": "success",
-        "message": FORGOT_PASSWORD_GENERIC_MESSAGE
+        "message": FORGOT_PASSWORD_GENERIC_MESSAGE,
+        # Same transport report for known and unknown emails so responses
+        # stay byte-identical (anti-enumeration) in every mode.
+        "email_delivery": EmailService.delivery_channel(),
     }
+    # Offline + DEV_SHOW_CODES: no mailbox exists to receive the link, so hand
+    # the raw token to the local UI instead. This reveals account existence
+    # and is therefore strictly limited to the local-only development mode.
+    if (
+        EmailService.delivery_channel() == "offline"
+        and EmailService.dev_exposure_enabled()
+    ):
+        response["dev_reset_token"] = raw_token
+    return response
 
 
 @router.post(
