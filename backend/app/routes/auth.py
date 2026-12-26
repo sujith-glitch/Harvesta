@@ -790,7 +790,7 @@ def forgot_password(request_data: ForgotPasswordRequest, db: Session = Depends(g
     if user.reset_sent_at:
         elapsed = (datetime.utcnow() - user.reset_sent_at).total_seconds()
         if elapsed < RESET_REQUEST_COOLDOWN_SECONDS:
-            remaining = int(RESEND_COOLDOWN_SECONDS - elapsed)
+            remaining = int(RESET_REQUEST_COOLDOWN_SECONDS - elapsed)
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"Please wait {remaining} seconds before requesting another password reset email."
