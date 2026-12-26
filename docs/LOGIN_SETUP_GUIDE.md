@@ -132,9 +132,11 @@ What this button does (after setup):
 8. Vercel: add the same `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (and
    `GOOGLE_REDIRECT_URI` with the production URL) as environment variables, then
    redeploy.
-9. Check: `GET /api/auth/google/status` → `{"configured": true}`. The login screen
-   hint under the Google button switches to *"Uses the Google account already
-   signed in to this browser — no password needed."*
+9. Check: `GET /api/auth/google/status` → `{"configured": true}`. The
+   **Continue with Google** button now appears on the login screen by itself
+   (while it is not configured the whole section stays hidden, so farmers
+   never see a setup error). The hint under it reads *"Uses the Google
+   account already signed in to this browser — no password needed."*
 
 ---
 

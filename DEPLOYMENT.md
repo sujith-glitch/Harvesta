@@ -66,11 +66,12 @@ After adding variables, redeploy once (Deployments → latest → ⋯ → Redepl
    `https://harvesta-alpha.vercel.app/api/auth/google/callback`
    (remove the old Render callback — it is no longer used).
 3. Copy the client ID/secret into the Vercel environment variables.
-4. The "Continue with Google" button is now **always visible** on the login
-   screen. When both values are set (`GET /api/auth/google/status` →
-   `configured: true`) it starts the OAuth flow using the Google account
-   already signed in to the browser — no password needed. When they are not
-   set, clicking it shows an actionable message instead of silently hiding.
+4. The "Continue with Google" button **appears automatically** on the login
+   screen once `GET /api/auth/google/status` returns `configured: true`.
+   Until then the whole Google section stays **hidden** — farmers never see
+   a configuration error. When it is visible, clicking it starts the OAuth
+   flow using the Google account already signed in to the browser — no
+   password needed.
 
 ## Verify a deployment
 
@@ -85,7 +86,7 @@ curl https://harvesta-alpha.vercel.app/api/health
 | --- | --- |
 | Signup/login works, data disappears later | DATABASE_URL unreachable → per-instance SQLite fallback. Resume/replace the database (Step 1). |
 | 500s on every request | Inspect logs (Vercel → project → Logs, filter `service=backend`); the backend reports the exact failing import or DB error. |
-| "Continue with Google" click says not configured | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not set (`/api/auth/google/status` → `configured: false`). See Step 3. |
+| "Continue with Google" button not visible on login | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not set (`/api/auth/google/status` → `configured: false`) — the button is hidden until they exist. Add them (Step 3) and redeploy; the button then appears by itself. |
 | Verification / reset email never arrives | No email transport configured (offline mode). Set `RESEND_API_KEY` (recommended) or Gmail SMTP `SMTP_USERNAME`/`SMTP_PASSWORD` — see `docs/LOGIN_SETUP_GUIDE.md`. The registration screen shows an "Offline mode" banner when this is the case. |
 | Google login `redirect_uri_mismatch` | Redirect URI in Google Cloud Console must match `https://harvesta-alpha.vercel.app/api/auth/google/callback`. |
 | Disease scan photo disappears | Scans save to `/tmp` per instance. Enable `SUPABASE_STORAGE_ENABLED` for durable storage. |
